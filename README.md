@@ -4,7 +4,7 @@ Daily rain from a tipping-bucket gauge, for the last 14 days:
 https://omerogie.github.io/raingauge-turakina/
 
 `daily_nz.csv` is updated automatically by the gauge, at most once an hour. Days are New Zealand
-days. The code of the logger is in [omerogie/raingauge](https://github.com/omerogie/raingauge).
+days.
 
 To show the chart on your own website:
 
