@@ -1,0 +1,91 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rain gauge Turakina 8</title><style>:root{color-scheme:light dark}
+body{font-family:sans-serif;margin:1em;background:#fff;color:#191919}
+td,th{padding:2px 12px;text-align:right}
+svg text{font-size:12px}@media(max-width:520px){svg text{font-size:20px}}.t1{fill:#191919;font-weight:bold}.t2{fill:#666}
+.grid{stroke:#e7e7e7}.axis{stroke:#c2c2c2}.bar{fill:#257de0}
+.hit{fill:transparent}g:hover>.hit{fill:rgba(11,11,11,.05)}
+@media(prefers-color-scheme:dark){body{background:#191919;color:#efefef}
+a{color:#8ab4f8}.t1{fill:#efefef}.t2{fill:#9c9c9c}.grid{stroke:#303030}
+.axis{stroke:#474747}.bar{fill:#338ced}g:hover>.hit{fill:rgba(255,255,255,.07)}}
+</style></head><body>
+<h2>Rain gauge Turakina 8</h2>
+<p id="note">Loading...</p>
+<div id="chart"></div>
+<table id="table"></table>
+<script>
+"use strict";
+// Same chart and table as the Pico's own page (rain_chart and status_page in main.py).
+// Reads daily_nz.csv: an optional "# updated <UTC time>" line, then date_nz,tips,rain_mm.
+const MM_PER_TIP = 0.2, DAYS = 14;
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const f1 = v => v.toFixed(1);
+const nz = (t, o) => new Intl.DateTimeFormat("en-CA", {timeZone: "Pacific/Auckland",
+  year: "numeric", month: "2-digit", day: "2-digit", ...o}).format(t);
+
+function chart(counts, today) {
+  const W = 700, H = 260, L = 44, R = 8, T = 30, B = 46, pw = W - L - R, ph = H - T - B;
+  const days = [];
+  for (let i = DAYS - 1; i >= 0; i--) {
+    const k = new Date(Date.parse(today) - i * 864e5).toISOString().slice(0, 10);
+    days.push([+k.slice(0, 4), +k.slice(5, 7), +k.slice(8), counts[k] || 0]);
+  }
+  const most = Math.max(...days.map(x => x[3])), top = most * MM_PER_TIP;
+  const total = days.reduce((s, x) => s + x[3], 0) * MM_PER_TIP;
+  const step = [1, 2, 5, 10, 20, 50, 100, 200].find(s => top <= s * 4) || 200;
+  const n = Math.max(1, Math.floor(top / step + 0.999)), ymax = n * step, base = T + ph;
+  let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" ` +
+    `aria-label="Daily rain, last ${DAYS} days, ${f1(total)} mm in total">`;
+  for (let j = 0; j <= n; j++) {
+    const yy = base - j * step * ph / ymax;
+    out += `<line x1="${L}" x2="${W - R}" y1="${f1(yy)}" y2="${f1(yy)}" class="${j ? "grid" : "axis"}"/>` +
+      `<text x="${L - 6}" y="${f1(yy + 4)}" class="t2" text-anchor="end">${j * step}</text>`;
+  }
+  out += `<text x="${L - 6}" y="16" class="t2" text-anchor="end">mm</text>`;
+  const band = pw / days.length, bw = Math.min(24, band - 2);
+  let peak = false;
+  days.forEach(([y, m, d, c], i) => {
+    const mm = c * MM_PER_TIP, x0 = L + i * band, cx = x0 + band / 2, x = cx - bw / 2;
+    out += `<g><title>${d} ${MONTHS[m - 1]} ${y}: ${f1(mm)} mm (${c} tips)</title>` +
+      `<rect x="${f1(x0)}" y="${T}" width="${f1(band)}" height="${ph}" class="hit"/>`;
+    if (c) {
+      const h = mm * ph / ymax, r = Math.min(4, h, bw / 2), yt = base - h;
+      out += `<path class="bar" d="M${f1(x)} ${f1(base)}V${f1(yt + r)}Q${f1(x)} ${f1(yt)} ${f1(x + r)} ${f1(yt)}` +
+        `H${f1(x + bw - r)}Q${f1(x + bw)} ${f1(yt)} ${f1(x + bw)} ${f1(yt + r)}V${f1(base)}Z"/>`;
+      if (c === most && !peak) {   // label the wettest day only
+        peak = true;
+        out += `<text x="${f1(cx)}" y="${f1(yt - 6)}" class="t1" text-anchor="middle">${f1(mm)}</text>`;
+      }
+    }
+    out += `<text x="${f1(cx)}" y="${base + 20}" class="t2" text-anchor="middle">${d}</text>`;
+    if (i === 0 || d === 1)
+      out += `<text x="${f1(cx)}" y="${base + 40}" class="t2" text-anchor="middle">${MONTHS[m - 1]}</text>`;
+    out += "</g>";
+  });
+  return `<h3>Rain, last ${DAYS} days (NZ time): ${f1(total)} mm</h3>${out}</svg>`;
+}
+
+function table(counts) {
+  const rows = Object.keys(counts).sort().slice(-DAYS).reverse()
+    .map(d => `<tr><td>${d}</td><td>${f1(counts[d] * MM_PER_TIP)}</td></tr>`).join("");
+  return `<tr><th>Day (NZ time)</th><th>mm</th></tr>${rows || "<tr><td>no data yet</td></tr>"}`;
+}
+
+function show(text) {
+  const counts = {}; let updated = "";
+  for (const line of text.split("\n")) {
+    const p = line.split(",");
+    if (/^\d{4}-\d\d-\d\d$/.test(p[0])) counts[p[0]] = parseInt(p[1], 10) || 0;
+    if (line.startsWith("# updated ")) updated = "Updated: " + nz(new Date(line.slice(10).trim()),
+      {hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).replace(",", "") + " NZ time";
+  }
+  document.getElementById("note").textContent = updated;
+  document.getElementById("chart").innerHTML = chart(counts, nz(new Date()));
+  document.getElementById("table").innerHTML = table(counts);
+}
+if (window.RAIN_CSV) show(window.RAIN_CSV);
+else fetch("daily_nz.csv", {cache: "no-cache"})
+  .then(r => { if (!r.ok) throw r.status; return r.text(); }).then(show)
+  .catch(() => document.getElementById("note").textContent = "The rain data could not be loaded. Please try again later.");
+</script></body></html>
